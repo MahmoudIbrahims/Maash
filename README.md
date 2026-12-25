@@ -1,6 +1,6 @@
 # Maash (معاش)
 
-Maash is a question-answering assistant for social insurance and pension regulations. Ask a question in Arabic or English, and it finds the relevant passages in your documents and writes an answer that cites them.
+Maash is a question-answering assistant for social insurance and pension regulations. Ask a question in Arabic, and it finds the relevant passages in your documents and writes an answer that cites them.
 
 It uses **Retrieval-Augmented Generation (RAG)**: Azure AI Search retrieves the passages, and an Azure OpenAI chat model answers using only those passages. If the documents don't contain the answer, the model is instructed to say so.
 
