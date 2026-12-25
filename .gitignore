@@ -6,6 +6,9 @@ __pycache__/
 # C extensions
 *.so
 
+upload_docs.sh
+.env*
+!.env.example
 # Distribution / packaging
 .Python
 build/
