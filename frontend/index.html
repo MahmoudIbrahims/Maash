@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maash</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #ffffff; --side: #f4f8f6; --line: #dfe8e3; --text: #1d2b25;
+    --muted: #5d6e66; --accent: #1f7a57; --soft: #e4f2eb; --error: #a63a2b;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; height: 100vh; height: 100dvh; display: flex;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.65 "Segoe UI", Tahoma, system-ui, sans-serif;
+  }
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  #sidebar {
+    width: 270px; flex: none; display: flex; flex-direction: column; gap: 14px;
+    padding: 18px 12px; background: var(--side); border-right: 1px solid var(--line);
+  }
+  .brand { margin: 0 8px; font-size: 24px; line-height: 1.3; color: var(--accent); }
+  #newChat {
+    padding: 9px 12px; text-align: start; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px;
+  }
+  #newChat:hover { border-color: var(--accent); }
+  #history { list-style: none; margin: 0; padding: 2px; overflow-y: auto; flex: 1; }
+  #history li { display: flex; border-radius: 8px; }
+  #history li:hover, #history li.active { background: var(--soft); }
+  #history button { border: 0; background: none; border-radius: 8px; }
+  .open { flex: 1; min-width: 0; padding: 8px 10px; text-align: start;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .delete { width: 36px; color: var(--muted); }
+  .delete:hover { color: var(--error); }
+  .note { margin: 0 8px; font-size: 13px; color: var(--muted); }
+
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #topbar { display: none; align-items: center; gap: 12px; padding: 8px 14px;
+            border-bottom: 1px solid var(--line); }
+  #menu { padding: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  #messages { flex: 1; overflow-y: auto; padding: 28px 20px; }
+  #messages > * { max-width: 740px; margin: 0 auto 22px; }
+
+  .welcome { padding-top: 14vh; }
+  .welcome h2 { margin: 0 0 4px; font-size: 28px; line-height: 1.3; }
+  .welcome p { margin: 0 0 20px; color: var(--muted); }
+  .example { display: block; width: 100%; margin-bottom: 8px; padding: 10px 14px;
+             text-align: start; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  .example:hover { background: var(--soft); }
+
+  .user { display: flex; justify-content: flex-end; }
+  .user .text { max-width: 85%; padding: 10px 16px; background: var(--soft); border-radius: 16px; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details { margin-top: 10px; font-size: 14px; color: var(--muted); }
+  summary { cursor: pointer; }
+  details ul { margin: 4px 0 0; padding-inline-start: 22px; overflow-wrap: anywhere; }
+  .status { color: var(--muted); }
+  .error { color: var(--error); }
+  .error button { margin-inline-start: 8px; padding: 4px 12px; background: #fff;
+                  border: 1px solid currentColor; border-radius: 8px; }
+
+  form { display: flex; align-items: flex-end; gap: 8px; width: calc(100% - 40px); max-width: 740px;
+         margin: 0 auto 20px; padding: 8px; border: 1px solid #c5d3cb; border-radius: 16px; }
+  form:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; min-width: 0; max-height: 160px; padding: 7px 8px; resize: none;
+             border: 0; outline: 0; background: none; }
+  #send { padding: 7px 18px; color: #fff; background: var(--accent); border: 0; border-radius: 10px; }
+  #send:disabled { opacity: .45; cursor: default; }
+
+  @media (max-width: 720px) {
+    #topbar { display: flex; }
+    #sidebar { display: none; position: fixed; inset: 0 auto 0 0; z-index: 2; }
+    #backdrop { display: none; position: fixed; inset: 0; z-index: 1; background: #1d2b2555; }
+    body.menu-open #sidebar { display: flex; }
+    body.menu-open #backdrop { display: block; }
+  }
+</style>
+</head>
+<body>
+  <div id="backdrop"></div>
+  <aside id="sidebar" aria-label="Chat history">
+    <h1 class="brand">Maash</h1>
+    <button id="newChat" type="button">+ New chat</button>
+    <ul id="history"></ul>
+    <p class="note" id="storageNote">Chats are saved in this browser.</p>
+  </aside>
+
+  <main>
+    <div id="topbar">
+      <button id="menu" type="button">Chats</button>
+      <strong class="brand">Maash</strong>
+    </div>
+    <div id="messages" aria-live="polite"></div>
+    <form id="form">
+      <textarea id="input" rows="1" dir="auto" placeholder="Ask a question" aria-label="Your question"></textarea>
+      <button id="send" type="submit" disabled>Send</button>
+    </form>
+  </main>
+
+<script>
+  // Served by FastAPI, the API is on the same origin. Opened as a file, use the local server.
+  const API_URL = (location.protocol === "file:" ? "http://127.0.0.1:8000" : "") + "/api/v1/chat/ask";
+  const STORAGE_KEY = "maash.chats";
+  const EXAMPLES = [
+    "ما هي شروط استحقاق المعاش؟",
+    "ما هي المستندات المطلوبة لصرف المعاش؟",
+    "What are the conditions for receiving a pension?"
+  ];
+
+  const $ = id => document.getElementById(id);
+  const input = $("input");
+  const pending = new Set();   // ids of chats waiting for an answer
+  let storageWorks = true;
+  let chats = load();          // [{id, title, messages: [{role, text, sources?}]}], newest first
+  let currentId = chats[0]?.id ?? null;
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  }
+
+  // Re-read storage before each change so another open tab's chats are not overwritten.
+  function change(update) {
+    if (storageWorks) chats = load();
+    update();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+    } catch {
+      storageWorks = false;
+      $("storageNote").textContent = "This browser could not save your chats. Delete old ones to free space.";
+    }
+  }
+
+  const getChat = id => chats.find(c => c.id === id);
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  // Text is only ever inserted as text nodes, never as HTML. **bold** is the one format supported.
+  function textBlock(text) {
+    const parts = text.split(/\*\*(.+?)\*\*/g);
+    return el("div", { className: "text", dir: "auto" },
+      ...parts.map((part, i) => i % 2 ? el("strong", { textContent: part }) : part));
+  }
+
+  function messageNode(message) {
+    const node = el("div", { className: message.role }, textBlock(message.text));
+    const titles = [...new Set((message.sources || []).map(s => s.title))];
+    if (titles.length) {
+      node.append(el("details", {},
+        el("summary", { textContent: "Sources" }),
+        el("ul", {}, ...titles.map(t => el("li", { textContent: t, dir: "auto" })))));
+    }
+    return node;
+  }
+
+  function render() {
+    $("history").replaceChildren(...chats.map(chat => {
+      const open = el("button", { type: "button", className: "open", dir: "auto",
+        textContent: chat.title, title: chat.title, onclick: () => show(chat.id) });
+      if (chat.id === currentId) open.setAttribute("aria-current", "true");
+      const del = el("button", { type: "button", className: "delete", textContent: "×",
+        title: "Delete chat", onclick: () => remove(chat) });
+      del.setAttribute("aria-label", "Delete chat: " + chat.title);
+      return el("li", { className: chat.id === currentId ? "active" : "" }, open, del);
+    }));
+
+    const chat = getChat(currentId);
+    const box = $("messages");
+    if (!chat) {
+      box.replaceChildren(el("div", { className: "welcome" },
+        el("h2", { textContent: "How can Maash help?" }),
+        el("p", { textContent: "Ask in Arabic or English. Answers come from the uploaded documents." }),
+        ...EXAMPLES.map(q => el("button", { type: "button", className: "example", dir: "auto",
+          textContent: q, onclick: () => ask(q) }))));
+    } else {
+      box.replaceChildren(...chat.messages.map(messageNode));
+      if (pending.has(chat.id)) {
+        box.append(el("div", { className: "status", textContent: "Searching the documents…" }));
+      } else if (chat.messages.at(-1)?.role === "user") {
+        // Failed, or the page was closed before the answer arrived.
+        box.append(el("div", { className: "error" }, "No answer was received.",
+          el("button", { type: "button", textContent: "Try again", onclick: () => request(chat.id) })));
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+    updateSend();
+  }
+
+  function updateSend() {
+    $("send").disabled = !input.value.trim() || pending.has(currentId);
+  }
+
+  function show(id) {
+    currentId = id;
+    document.body.classList.remove("menu-open");
+    render();
+    input.focus();
+  }
+
+  function remove(chat) {
+    if (!confirm(`Delete "${chat.title}"?`)) return;
+    change(() => { chats = chats.filter(c => c.id !== chat.id); });
+    if (currentId === chat.id) currentId = null;
+    render();
+  }
+
+  function ask(question) {
+    const id = getChat(currentId) ? currentId : newId();
+    change(() => {
+      const chat = getChat(id) || { id, title: question.slice(0, 80), messages: [] };
+      chat.messages.push({ role: "user", text: question });
+      chats = [chat, ...chats.filter(c => c.id !== id)];
+    });
+    currentId = id;
+    request(id);
+  }
+
+  async function request(id) {
+    const question = getChat(id)?.messages.at(-1)?.text;
+    if (!question || pending.has(id)) return;
+    pending.add(id);
+    render();
+    try {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question })
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      change(() => getChat(id)?.messages.push({
+        role: "assistant", text: data.answer || "No answer was found.", sources: data.sources
+      }));
+    } catch (error) {
+      console.error("Ask failed:", error);
+    } finally {
+      pending.delete(id);
+      render();
+    }
+  }
+
+  function resize() {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+    updateSend();
+  }
+
+  $("form").addEventListener("submit", event => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (!question || pending.has(currentId)) return;
+    input.value = "";
+    resize();
+    ask(question);
+  });
+  input.addEventListener("input", resize);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $("form").requestSubmit();
+    }
+  });
+  $("newChat").addEventListener("click", () => show(null));
+  $("menu").addEventListener("click", () => document.body.classList.add("menu-open"));
+  $("backdrop").addEventListener("click", () => document.body.classList.remove("menu-open"));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") document.body.classList.remove("menu-open");
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === STORAGE_KEY || event.key === null) { chats = load(); render(); }
+  });
+
+  render();
+</script>
+</body>
+</html>
